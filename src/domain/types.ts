@@ -14,6 +14,20 @@ export type Oshi = {
   updatedAt: string;
 };
 
+export type AnniversaryKind = 'birthday' | 'debut' | 'release' | 'event';
+
+export type Anniversary = {
+  id: string;
+  oshiId: string;
+  kind: AnniversaryKind;
+  title: string;
+  date: string;
+  repeatsYearly: boolean;
+  shopUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type Purchase = {
   id: string;
   oshiId: string;

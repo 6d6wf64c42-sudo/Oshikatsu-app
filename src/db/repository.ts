@@ -1,6 +1,6 @@
 import type { BackupData } from '../domain/backup';
 import { createId } from '../domain/id';
-import type { Oshi, Purchase, ShopLink } from '../domain/types';
+import type { Anniversary, AnniversaryKind, Oshi, Purchase, ShopLink } from '../domain/types';
 import { getDatabase } from './database';
 
 export type OshiSaveInput = {
@@ -122,6 +122,100 @@ export async function getLastBackupAt(): Promise<string | null> {
   return row?.value ?? null;
 }
 
+export async function getMainOshiId(): Promise<string | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string | null }>(
+    'SELECT value FROM app_meta WHERE key = ?',
+    'main_oshi_id',
+  );
+  return row?.value ?? null;
+}
+
+export async function setMainOshiId(id: string | null): Promise<void> {
+  const db = await getDatabase();
+  if (!id) {
+    await db.runAsync('DELETE FROM app_meta WHERE key = ?', 'main_oshi_id');
+    return;
+  }
+  await db.runAsync(
+    `INSERT INTO app_meta (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    'main_oshi_id',
+    id,
+  );
+}
+
+export type AnniversarySaveInput = {
+  id: string;
+  oshiId: string;
+  kind: AnniversaryKind;
+  title: string;
+  date: string;
+  repeatsYearly: boolean;
+  shopUrl: string | null;
+};
+
+export async function listAnniversaries(): Promise<Anniversary[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{
+    id: string;
+    oshi_id: string;
+    kind: AnniversaryKind;
+    title: string;
+    date: string;
+    repeats_yearly: number;
+    shop_url: string | null;
+    created_at: string;
+    updated_at: string;
+  }>('SELECT * FROM anniversary ORDER BY date ASC, title ASC');
+  return rows.map((row) => ({
+    id: row.id,
+    oshiId: row.oshi_id,
+    kind: row.kind,
+    title: row.title,
+    date: row.date,
+    repeatsYearly: row.repeats_yearly === 1,
+    shopUrl: row.shop_url,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+}
+
+export async function saveAnniversary(input: AnniversarySaveInput): Promise<void> {
+  const db = await getDatabase();
+  const existing = await db.getFirstAsync<{ created_at: string }>(
+    'SELECT created_at FROM anniversary WHERE id = ?',
+    input.id,
+  );
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `INSERT INTO anniversary (id, oshi_id, kind, title, date, repeats_yearly, shop_url, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       oshi_id = excluded.oshi_id,
+       kind = excluded.kind,
+       title = excluded.title,
+       date = excluded.date,
+       repeats_yearly = excluded.repeats_yearly,
+       shop_url = excluded.shop_url,
+       updated_at = excluded.updated_at`,
+    input.id,
+    input.oshiId,
+    input.kind,
+    input.title,
+    input.date,
+    input.repeatsYearly ? 1 : 0,
+    input.shopUrl,
+    existing?.created_at ?? now,
+    now,
+  );
+}
+
+export async function deleteAnniversary(id: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM anniversary WHERE id = ?', id);
+}
+
 export async function setLastBackupAt(iso: string): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
@@ -240,6 +334,8 @@ export async function deleteOshi(id: string): Promise<string[]> {
     );
     await db.runAsync('DELETE FROM purchase WHERE oshi_id = ?', id);
     await db.runAsync('DELETE FROM shop_link WHERE oshi_id = ?', id);
+    await db.runAsync('DELETE FROM anniversary WHERE oshi_id = ?', id);
+    await db.runAsync('DELETE FROM app_meta WHERE key = ? AND value = ?', 'main_oshi_id', id);
     await db.runAsync('DELETE FROM oshi WHERE id = ?', id);
   });
   const paths = photos.map((photo) => photo.path);
@@ -264,7 +360,7 @@ export async function replaceAllData(data: BackupData): Promise<void> {
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {
     await db.execAsync(
-      'DELETE FROM purchase_photo; DELETE FROM purchase; DELETE FROM shop_link; DELETE FROM oshi; DELETE FROM app_meta;',
+      'DELETE FROM anniversary; DELETE FROM purchase_photo; DELETE FROM purchase; DELETE FROM shop_link; DELETE FROM oshi; DELETE FROM app_meta;',
     );
     for (const oshi of data.oshis) {
       await db.runAsync(
@@ -315,8 +411,26 @@ export async function replaceAllData(data: BackupData): Promise<void> {
         );
       }
     }
+    for (const anniversary of data.anniversaries) {
+      await db.runAsync(
+        `INSERT INTO anniversary (id, oshi_id, kind, title, date, repeats_yearly, shop_url, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        anniversary.id,
+        anniversary.oshiId,
+        anniversary.kind,
+        anniversary.title,
+        anniversary.date,
+        anniversary.repeatsYearly ? 1 : 0,
+        anniversary.shopUrl,
+        anniversary.createdAt,
+        anniversary.updatedAt,
+      );
+    }
     if (data.meta.lastBackupAt) {
       await db.runAsync('INSERT INTO app_meta (key, value) VALUES (?, ?)', 'last_backup_at', data.meta.lastBackupAt);
+    }
+    if (data.meta.mainOshiId) {
+      await db.runAsync('INSERT INTO app_meta (key, value) VALUES (?, ?)', 'main_oshi_id', data.meta.mainOshiId);
     }
   });
 }

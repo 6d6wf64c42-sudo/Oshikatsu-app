@@ -3,7 +3,8 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useStore } from '../store/Store';
+import { textOnColor } from '../domain/color';
+import { useMainOshi, useStore } from '../store/Store';
 import { colors } from '../theme';
 import { useDialog } from './dialogs';
 import { T } from './ui';
@@ -11,6 +12,9 @@ import { T } from './ui';
 export function RecordFab() {
   const insets = useSafeAreaInsets();
   const { oshis } = useStore();
+  const main = useMainOshi();
+  const tint = main?.color ?? colors.accent;
+  const fabColor = textOnColor(tint) === '#FFFFFF' ? tint : colors.accent;
   const dialog = useDialog();
 
   async function onPress() {
@@ -32,7 +36,7 @@ export function RecordFab() {
       accessibilityRole="button"
       accessibilityLabel="購入を記録"
       onPress={onPress}
-      style={({ pressed }) => [styles.fab, { bottom: insets.bottom + 72 }, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.fab, { bottom: insets.bottom + 72, backgroundColor: fabColor }, pressed && styles.pressed]}
     >
       <Ionicons name="add" size={22} color={colors.white} />
       <T weight="bold" style={styles.label}>

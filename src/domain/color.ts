@@ -26,6 +26,17 @@ export function normalizeHexColor(input: string): string | null {
   return `#${hex.toUpperCase()}`;
 }
 
+export function softenColor(hex: string, whiteMix = 0.88): string {
+  const normalized = normalizeHexColor(hex) ?? DEFAULT_OSHI_COLOR;
+  const mix = Math.min(1, Math.max(0, whiteMix));
+  const channel = (start: number) => Math.round(start + (255 - start) * mix);
+  const red = channel(Number.parseInt(normalized.slice(1, 3), 16));
+  const green = channel(Number.parseInt(normalized.slice(3, 5), 16));
+  const blue = channel(Number.parseInt(normalized.slice(5, 7), 16));
+  const toHex = (value: number) => value.toString(16).padStart(2, '0').toUpperCase();
+  return `#${toHex(red)}${toHex(green)}${toHex(blue)}`;
+}
+
 export function textOnColor(hex: string): string {
   const normalized = normalizeHexColor(hex);
   if (!normalized) return '#FFFFFF';

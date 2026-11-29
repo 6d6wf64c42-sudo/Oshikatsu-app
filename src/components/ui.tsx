@@ -38,22 +38,25 @@ export function Screen({
   scroll = true,
   insetTop = false,
   contentStyle,
+  background,
 }: {
   children: ReactNode;
   scroll?: boolean;
   insetTop?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
+  background?: string;
 }) {
   const insets = useSafeAreaInsets();
   const paddingTop = insetTop ? insets.top + 16 : 12;
+  const screenStyle = [styles.screen, background ? { backgroundColor: background } : null];
   if (!scroll) {
     return (
-      <View style={[styles.screen, { paddingTop, paddingBottom: insets.bottom }, contentStyle]}>{children}</View>
+      <View style={[screenStyle, { paddingTop, paddingBottom: insets.bottom }, contentStyle]}>{children}</View>
     );
   }
   return (
     <ScrollView
-      style={styles.screen}
+      style={screenStyle}
       contentContainerStyle={[{ paddingHorizontal: 20, paddingTop, paddingBottom: insets.bottom + 120 }, contentStyle]}
       keyboardShouldPersistTaps="handled"
     >

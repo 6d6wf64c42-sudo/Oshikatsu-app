@@ -2,7 +2,7 @@ import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { createBackupData, deserializeBackup, serializeBackup } from './backup';
-import type { Oshi, Purchase } from './types';
+import type { Anniversary, Oshi, Purchase } from './types';
 
 function oshi(overrides: Partial<Oshi> = {}): Oshi {
   return {
@@ -35,6 +35,21 @@ function purchase(overrides: Partial<Purchase> = {}): Purchase {
   };
 }
 
+function anniversary(overrides: Partial<Anniversary> = {}): Anniversary {
+  return {
+    id: 'ann-1',
+    oshiId: 'oshi-1',
+    kind: 'birthday',
+    title: '誕生日',
+    date: '2001-12-02',
+    repeatsYearly: true,
+    shopUrl: 'https://shop.example/birthday',
+    createdAt: '2026-11-01T00:00:00.000Z',
+    updatedAt: '2026-11-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
 describe('backup serialization', () => {
   it('round-trips data.json and image bytes', () => {
     const data = createBackupData({
@@ -50,7 +65,9 @@ describe('backup serialization', () => {
       'images/purchase/purchase-1/a.jpg': goods,
     });
     const restored = deserializeBackup(zip);
-    expect(restored.data.version).toBe(1);
+    expect(restored.data.version).toBe(2);
+    expect(restored.data.anniversaries).toEqual([]);
+    expect(restored.data.meta.mainOshiId).toBeNull();
     expect(restored.data.oshis[0]?.name).toBe('花子');
     expect(restored.data.oshis[0]?.shopLinks[0]?.url).toBe('https://shop.example/hana');
     expect(restored.data.purchases[0]).toMatchObject({
@@ -85,7 +102,7 @@ describe('backup serialization', () => {
   it('rejects a missing manifest, an unknown version, a bad image path, and an unknown oshi', () => {
     expect(() => deserializeBackup(zipSync({ 'readme.txt': strToU8('hi') }))).toThrow(/data\.json/);
     expect(() =>
-      deserializeBackup(zipSync({ 'data.json': strToU8(JSON.stringify({ version: 2 })) })),
+      deserializeBackup(zipSync({ 'data.json': strToU8(JSON.stringify({ version: 99 })) })),
     ).toThrow(/バージョン/);
 
     const data = createBackupData({
@@ -103,6 +120,35 @@ describe('backup serialization', () => {
       exportedAt: '2026-11-29T00:00:00.000Z',
     });
     expect(() => serializeBackup(orphan, {})).toThrow(/推しが見つかりません/);
+  });
+
+  it('round-trips anniversaries and the main oshi, and still reads a version 1 archive', () => {
+    const data = createBackupData({
+      oshis: [oshi()],
+      purchases: [purchase({ photoPaths: [] })],
+      anniversaries: [anniversary()],
+      mainOshiId: 'oshi-1',
+      lastBackupAt: null,
+      exportedAt: '2026-11-29T00:00:00.000Z',
+    });
+    const restored = deserializeBackup(serializeBackup(data, {}));
+    expect(restored.data.version).toBe(2);
+    expect(restored.data.meta.mainOshiId).toBe('oshi-1');
+    expect(restored.data.anniversaries[0]).toMatchObject({ title: '誕生日', repeatsYearly: true, kind: 'birthday' });
+
+    const legacy = {
+      version: 1,
+      exportedAt: '2026-11-01T00:00:00.000Z',
+      oshis: [oshi()],
+      purchases: [purchase({ photoPaths: [] })],
+      meta: { lastBackupAt: '2026-10-01T00:00:00.000Z' },
+    };
+    const fromV1 = deserializeBackup(zipSync({ 'data.json': strToU8(JSON.stringify(legacy)) }));
+    expect(fromV1.data.version).toBe(2);
+    expect(fromV1.data.anniversaries).toEqual([]);
+    expect(fromV1.data.meta.mainOshiId).toBeNull();
+    expect(fromV1.data.meta.lastBackupAt).toBe('2026-10-01T00:00:00.000Z');
+    expect(fromV1.data.oshis[0]?.name).toBe('花子');
   });
 
   it('rejects a non-integer amount', () => {

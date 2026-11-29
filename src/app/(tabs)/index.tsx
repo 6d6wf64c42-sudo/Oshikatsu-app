@@ -1,101 +1,149 @@
 import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { EmptyState, LocalImage, OshiAvatar, Screen, SectionTitle, T } from '../../components/ui';
-import { currentYearMonth, formatMonthTitle } from '../../domain/dates';
+import { CollectionShelves } from '../../components/CollectionShelf';
+import { EmptyState, LocalImage, OshiAvatar, Screen, T } from '../../components/ui';
+import { anniversaryKindLabel, countdownLabel, upcomingCountdowns } from '../../domain/anniversary';
+import { softenColor, textOnColor } from '../../domain/color';
+import { currentYearMonth, formatMonthTitle, todayISODate } from '../../domain/dates';
 import { formatYen, monthSummary, recentPurchases } from '../../domain/money';
-import { useStore } from '../../store/Store';
+import { useMainOshi, useStore } from '../../store/Store';
 import { colors } from '../../theme';
 
 export default function HomeScreen() {
-  const { oshis, purchases } = useStore();
+  const { oshis, purchases, anniversaries, mainOshiId, setMainOshi } = useStore();
+  const main = useMainOshi();
+  const wash = main ? softenColor(main.color, 0.9) : colors.bg;
   const { year, month } = currentYearMonth();
   const summary = monthSummary(purchases, year, month);
-  const recent = recentPurchases(purchases, 8);
-  const oshiName = new Map(oshis.map((oshi) => [oshi.id, oshi.name]));
+  const countdowns = upcomingCountdowns(anniversaries, todayISODate(), 3);
+  const oshiById = new Map(oshis.map((oshi) => [oshi.id, oshi]));
+  const recent = recentPurchases(purchases.filter((item) => !main || item.oshiId === main.id), 6);
+  const explicit = Boolean(main && main.id === mainOshiId);
 
   return (
-    <Screen insetTop>
+    <Screen insetTop background={wash}>
       <T weight="display" style={styles.wordmark}>
         推し帳
       </T>
-      <T style={styles.subtitle}>{formatMonthTitle(year, month)}の記録</T>
+      <T style={styles.subtitle}>今日の推し活</T>
 
-      {oshis.length === 0 ? (
-        <View style={styles.gap}>
-          <EmptyState
-            title="まず推しを登録しよう"
-            body="名前と色を決めると、グッズの記録と支出の集計がここから始まります。"
-            actionLabel="推しを登録"
-            onAction={() => router.push('/oshi/new')}
-          />
-        </View>
+      {oshis.length === 0 || !main ? (
+        <EmptyState
+          title="まず推しを登録しよう"
+          body="色と写真で部屋ができます。記念日とグッズの棚も、そこから始まります。"
+          actionLabel="推しを登録"
+          onAction={() => router.push('/oshi/new')}
+        />
       ) : (
         <>
+          <T style={styles.pickHint}>{explicit ? 'メイン推し' : 'タップでメイン推しにする'}</T>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.picker}>
+            {oshis.map((oshi) => {
+              const selected = oshi.id === main.id;
+              return (
+                <Pressable
+                  key={oshi.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${oshi.name}をメイン推しにする`}
+                  onPress={() => void setMainOshi(oshi.id)}
+                  style={styles.pick}
+                >
+                  <View style={selected ? [styles.pickRing, { borderColor: oshi.color }] : undefined}>
+                    <OshiAvatar name={oshi.name} color={oshi.color} imagePath={oshi.imagePath} size={58} />
+                  </View>
+                  <T numberOfLines={1} weight={selected ? 'bold' : 'medium'} style={styles.pickName}>
+                    {oshi.name}
+                  </T>
+                  {selected && explicit ? (
+                    <T weight="bold" style={[styles.mainBadge, { color: oshi.color }]}>
+                      メイン
+                    </T>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${main.name}の部屋を見る`}
+            onPress={() => router.push({ pathname: '/oshi/[id]', params: { id: main.id } })}
+            style={styles.hero}
+          >
+            {main.imagePath ? (
+              <LocalImage path={main.imagePath} style={styles.heroImage} label={`${main.name}の画像`} />
+            ) : (
+              <View style={[styles.heroImage, styles.heroFallback, { backgroundColor: main.color }]}>
+                <T weight="display" style={{ color: textOnColor(main.color), fontSize: 64 }}>
+                  {main.name.slice(0, 1)}
+                </T>
+              </View>
+            )}
+            <View style={styles.heroBody}>
+              <View style={[styles.heroBar, { backgroundColor: main.color }]} />
+              <View style={styles.heroText}>
+                <T weight="display" style={styles.heroName}>
+                  {main.name}の部屋
+                </T>
+                <T style={styles.heroLink}>部屋を見る</T>
+              </View>
+            </View>
+          </Pressable>
+
+          <T weight="display" style={styles.section}>
+            次の記念日
+          </T>
+          {countdowns.length === 0 ? (
+            <T style={styles.hint}>誕生日や発売日を登録すると、ここにあと何日か出ます。</T>
+          ) : (
+            <View style={styles.countdownList}>
+              {countdowns.map((item) => {
+                const oshi = oshiById.get(item.oshiId);
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    onPress={() => router.push({ pathname: '/oshi/[id]', params: { id: item.oshiId } })}
+                    style={[styles.countdown, { borderLeftColor: oshi?.color ?? colors.accent }]}
+                  >
+                    <View style={styles.countdownBody}>
+                      <T style={styles.kind}>{anniversaryKindLabel(item.kind)}</T>
+                      <T weight="bold">{item.title}</T>
+                      <T style={styles.hint}>{oshi?.name}</T>
+                    </View>
+                    <T weight="display" style={[styles.days, { color: oshi?.color ?? colors.accent }]}>
+                      {countdownLabel(item.daysUntil)}
+                    </T>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+
+          <T weight="display" style={styles.section}>
+            コレクション
+          </T>
+          <CollectionShelves oshis={[main]} purchases={purchases} onlyOshiId={main.id} showHeading={false} />
+          {recent.length > 0 ? (
+            <T style={styles.recentNote}>最近の記録 {recent.length}件は棚にまとめています。</T>
+          ) : null}
+
           <Pressable
             accessibilityRole="button"
             onPress={() => router.navigate('/spending')}
             style={styles.spend}
           >
-            <View style={styles.blob} />
-            <T weight="medium" style={styles.spendLabel}>
-              今月の支出
-            </T>
-            <T weight="display" style={styles.spendYen}>
-              {formatYen(summary.total)}
-            </T>
-            <T style={styles.spendCount}>{summary.count}件の記録</T>
+            <View>
+              <T weight="medium" style={styles.hint}>
+                {formatMonthTitle(year, month)}の支出
+              </T>
+              <T weight="display" style={styles.spendYen}>
+                {formatYen(summary.total)}
+              </T>
+            </View>
+            <T style={styles.hint}>{summary.count}件</T>
           </Pressable>
-
-          <SectionTitle>最近の記録</SectionTitle>
-          {recent.length === 0 ? (
-            <T style={styles.hint}>まだ記録がありません。右下の「記録」から追加できます。</T>
-          ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recentRow}>
-              {recent.map((purchase) => (
-                <Pressable
-                  key={purchase.id}
-                  accessibilityRole="button"
-                  onPress={() => router.push({ pathname: '/purchase/[id]', params: { id: purchase.id } })}
-                  style={styles.recent}
-                >
-                  {purchase.photoPaths[0] ? (
-                    <LocalImage path={purchase.photoPaths[0]} style={styles.thumb} label={purchase.productName} />
-                  ) : (
-                    <View style={[styles.thumb, styles.thumbFallback]}>
-                      <T weight="display" style={styles.thumbLetter}>
-                        {purchase.productName.slice(0, 1)}
-                      </T>
-                    </View>
-                  )}
-                  <T numberOfLines={2} weight="medium" style={styles.recentName}>
-                    {purchase.productName}
-                  </T>
-                  <T style={styles.recentMeta}>{oshiName.get(purchase.oshiId) ?? '推し'}</T>
-                  <T weight="bold" style={styles.recentYen}>
-                    {formatYen(purchase.amount)}
-                  </T>
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
-
-          <SectionTitle>推し</SectionTitle>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.oshiRow}>
-            {oshis.map((oshi) => (
-              <Pressable
-                key={oshi.id}
-                accessibilityRole="button"
-                onPress={() => router.push({ pathname: '/oshi/[id]', params: { id: oshi.id } })}
-                style={styles.oshi}
-              >
-                <OshiAvatar name={oshi.name} color={oshi.color} imagePath={oshi.imagePath} size={64} />
-                <T numberOfLines={1} weight="medium" style={styles.oshiName}>
-                  {oshi.name}
-                </T>
-              </Pressable>
-            ))}
-          </ScrollView>
         </>
       )}
     </Screen>
@@ -104,36 +152,55 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   wordmark: { fontSize: 34 },
-  subtitle: { color: colors.muted, marginBottom: 18 },
-  gap: { marginTop: 12 },
-  spend: {
-    backgroundColor: colors.accent,
+  subtitle: { color: colors.muted, marginBottom: 14 },
+  pickHint: { color: colors.muted, fontSize: 12, marginBottom: 8 },
+  picker: { gap: 14, paddingBottom: 8 },
+  pick: { width: 72, alignItems: 'center', gap: 4 },
+  pickRing: { borderWidth: 2, borderRadius: 40, padding: 2 },
+  pickName: { fontSize: 12, maxWidth: 72, textAlign: 'center' },
+  mainBadge: { fontSize: 11 },
+  hero: {
+    marginTop: 16,
+    backgroundColor: colors.surface,
     borderRadius: 28,
-    padding: 22,
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.line,
   },
-  blob: {
-    position: 'absolute',
-    width: 160,
-    height: 160,
-    borderRadius: 80,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    right: -36,
-    top: -48,
+  heroImage: { width: '100%', height: 220 },
+  heroFallback: { alignItems: 'center', justifyContent: 'center' },
+  heroBody: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 },
+  heroBar: { width: 6, alignSelf: 'stretch', borderRadius: 999 },
+  heroText: { flex: 1, gap: 2 },
+  heroName: { fontSize: 24 },
+  heroLink: { color: colors.muted },
+  section: { fontSize: 20, marginTop: 26, marginBottom: 10 },
+  hint: { color: colors.muted, lineHeight: 20 },
+  countdownList: { gap: 8 },
+  countdown: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    borderLeftWidth: 5,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
   },
-  spendLabel: { color: 'rgba(255,255,255,0.86)', fontSize: 14 },
-  spendYen: { color: colors.white, fontSize: 40, marginTop: 6 },
-  spendCount: { color: 'rgba(255,255,255,0.9)', marginTop: 6 },
-  hint: { color: colors.muted, lineHeight: 22 },
-  recentRow: { gap: 12, paddingRight: 8 },
-  recent: { width: 112, gap: 4 },
-  thumb: { width: 112, height: 112, borderRadius: 18, backgroundColor: colors.accentSoft },
-  thumbFallback: { alignItems: 'center', justifyContent: 'center' },
-  thumbLetter: { color: colors.accent, fontSize: 28 },
-  recentName: { fontSize: 13, lineHeight: 18 },
-  recentMeta: { color: colors.muted, fontSize: 11 },
-  recentYen: { color: colors.accent, fontSize: 13 },
-  oshiRow: { gap: 14, paddingRight: 8 },
-  oshi: { width: 76, alignItems: 'center', gap: 6 },
-  oshiName: { fontSize: 12, maxWidth: 76, textAlign: 'center' },
+  countdownBody: { flex: 1, gap: 2 },
+  kind: { color: colors.muted, fontSize: 12 },
+  days: { fontSize: 22 },
+  recentNote: { color: colors.muted, fontSize: 12, marginTop: 8 },
+  spend: {
+    marginTop: 22,
+    backgroundColor: colors.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  spendYen: { fontSize: 22 },
 });

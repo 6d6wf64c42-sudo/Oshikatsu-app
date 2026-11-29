@@ -3,19 +3,23 @@ import { Tabs } from 'expo-router';
 import { View } from 'react-native';
 
 import { RecordFab } from '../../components/RecordFab';
+import { useMainOshi } from '../../store/Store';
 import { colors, fontFamily } from '../../theme';
 
 export default function TabsLayout() {
+  const main = useMainOshi();
+  const tint = main?.color ?? colors.accent;
   return (
     <View style={{ flex: 1 }}>
       <Tabs
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: colors.accent,
+          tabBarActiveTintColor: tint,
           tabBarInactiveTintColor: colors.muted,
           tabBarStyle: {
             backgroundColor: colors.surface,
-            borderTopColor: colors.line,
+            borderTopColor: tint,
+            borderTopWidth: 2,
           },
           tabBarLabelStyle: { fontFamily: fontFamily('medium'), fontSize: 11 },
         }}

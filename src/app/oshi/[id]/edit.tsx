@@ -1,9 +1,9 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 
-import { EmptyState, Screen } from '../../components/ui';
-import { OshiForm } from '../../components/OshiForm';
-import { useStore } from '../../store/Store';
-import { singleParam } from '../../utils';
+import { OshiForm } from '../../../components/OshiForm';
+import { EmptyState, Screen } from '../../../components/ui';
+import { useStore } from '../../../store/Store';
+import { singleParam } from '../../../utils';
 
 export default function EditOshiScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();

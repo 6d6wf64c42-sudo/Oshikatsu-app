@@ -14,7 +14,7 @@ import { colors } from '../../theme';
 import { errorMessage } from '../../utils';
 
 export default function SettingsScreen() {
-  const { oshis, purchases, lastBackupAt, markExported, restoreAll } = useStore();
+  const { oshis, purchases, anniversaries, mainOshiId, lastBackupAt, markExported, restoreAll } = useStore();
   const dialog = useDialog();
   const [busy, setBusy] = useState<null | 'export' | 'restore' | 'csv'>(null);
 
@@ -27,7 +27,14 @@ export default function SettingsScreen() {
         const bytes = await readBytes(path);
         if (bytes) files[path] = bytes;
       }
-      const data = createBackupData({ oshis, purchases, lastBackupAt: exportedAt, exportedAt });
+      const data = createBackupData({
+        oshis,
+        purchases,
+        anniversaries,
+        mainOshiId,
+        lastBackupAt: exportedAt,
+        exportedAt,
+      });
       const zip = serializeBackup(data, files);
       await shareBytes(`oshikatsu-backup-${todayISODate()}.zip`, zip, 'application/zip');
       await markExported(exportedAt);
@@ -98,7 +105,7 @@ export default function SettingsScreen() {
           バックアップ
         </T>
         <T style={styles.body}>
-          写真を含むZIP（data.json と images/）を書き出します。復元すると、この端末の記録はすべて上書きされます。
+          写真を含むZIP（data.json と images/）を書き出します。記念日とメイン推しも入ります。復元すると、この端末の記録はすべて上書きされます。
         </T>
         <PrimaryButton label="バックアップを書き出す" onPress={onExport} busy={busy === 'export'} disabled={busy !== null} />
         <SecondaryButton label="バックアップから復元" onPress={onRestore} disabled={busy !== null} />

@@ -2,14 +2,18 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { CollectionShelves } from '../../components/CollectionShelf';
 import { Chip, EmptyState, LocalImage, MonthPager, Screen, T } from '../../components/ui';
+import { softenColor } from '../../domain/color';
 import { currentYearMonth, formatMonthTitle, shiftMonth } from '../../domain/dates';
 import { filterPurchases, formatYen } from '../../domain/money';
-import { useStore } from '../../store/Store';
+import { useMainOshi, useStore } from '../../store/Store';
 import { colors } from '../../theme';
 
 export default function GoodsScreen() {
   const { oshis, purchases } = useStore();
+  const main = useMainOshi();
+  const [view, setView] = useState<'shelf' | 'list'>('shelf');
   const { width } = useWindowDimensions();
   const cardWidth = Math.min(width, 480) - 40;
   const cell = (cardWidth - 12) / 2;
@@ -25,10 +29,18 @@ export default function GoodsScreen() {
   });
 
   return (
-    <Screen insetTop>
+    <Screen insetTop background={main ? softenColor(main.color, 0.93) : colors.bg}>
       <T weight="display" style={styles.title}>
         グッズ
       </T>
+      <View style={styles.modeRow}>
+        <Chip label="棚" selected={view === 'shelf'} onPress={() => setView('shelf')} />
+        <Chip label="一覧" selected={view === 'list'} onPress={() => setView('list')} />
+      </View>
+      {view === 'shelf' ? (
+        <CollectionShelves oshis={oshis} purchases={purchases} />
+      ) : (
+        <>
       <T style={styles.count}>{filtered.length}件</T>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
         <Chip label="すべての推し" selected={!oshiId} onPress={() => setOshiId(null)} />
@@ -113,12 +125,15 @@ export default function GoodsScreen() {
           })}
         </View>
       )}
+        </>
+      )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   title: { fontSize: 32 },
+  modeRow: { flexDirection: 'row', gap: 8, marginTop: 8, marginBottom: 16 },
   count: { color: colors.muted, marginBottom: 12 },
   filters: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   monthRow: { marginBottom: 12 },

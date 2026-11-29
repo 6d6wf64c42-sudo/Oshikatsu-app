@@ -44,6 +44,19 @@ CREATE TABLE IF NOT EXISTS purchase_photo (
   FOREIGN KEY (purchase_id) REFERENCES purchase(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS anniversary (
+  id TEXT PRIMARY KEY NOT NULL,
+  oshi_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  date TEXT NOT NULL,
+  repeats_yearly INTEGER NOT NULL,
+  shop_url TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (oshi_id) REFERENCES oshi(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS app_meta (
   key TEXT PRIMARY KEY NOT NULL,
   value TEXT
@@ -53,6 +66,8 @@ CREATE INDEX IF NOT EXISTS idx_purchase_date ON purchase(purchased_at);
 CREATE INDEX IF NOT EXISTS idx_purchase_oshi ON purchase(oshi_id);
 CREATE INDEX IF NOT EXISTS idx_shop_link_oshi ON shop_link(oshi_id);
 CREATE INDEX IF NOT EXISTS idx_photo_purchase ON purchase_photo(purchase_id);
+CREATE INDEX IF NOT EXISTS idx_anniversary_oshi ON anniversary(oshi_id);
+CREATE INDEX IF NOT EXISTS idx_anniversary_date ON anniversary(date);
 `;
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;

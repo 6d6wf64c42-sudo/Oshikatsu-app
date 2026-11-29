@@ -1,12 +1,13 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
+import { isAnniversaryKind } from './anniversary';
 import { normalizeHexColor } from './color';
 import { isValidISODate } from './dates';
 import { assertImagePath } from './paths';
-import type { Oshi, Purchase } from './types';
+import type { Anniversary, Oshi, Purchase } from './types';
 import { isHttpUrl } from './url';
 
-export const BACKUP_VERSION = 1 as const;
+export const BACKUP_VERSION = 2 as const;
 
 const MAX_BACKUP_BYTES = 80 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -17,15 +18,19 @@ export type BackupData = {
   exportedAt: string;
   oshis: Oshi[];
   purchases: Purchase[];
+  anniversaries: Anniversary[];
   meta: {
     lastBackupAt: string | null;
+    mainOshiId: string | null;
   };
 };
 
 export function createBackupData(input: {
   oshis: Oshi[];
   purchases: Purchase[];
+  anniversaries?: Anniversary[];
   lastBackupAt: string | null;
+  mainOshiId?: string | null;
   exportedAt: string;
 }): BackupData {
   return {
@@ -33,7 +38,8 @@ export function createBackupData(input: {
     exportedAt: input.exportedAt,
     oshis: input.oshis,
     purchases: input.purchases,
-    meta: { lastBackupAt: input.lastBackupAt },
+    anniversaries: input.anniversaries ?? [],
+    meta: { lastBackupAt: input.lastBackupAt, mainOshiId: input.mainOshiId ?? null },
   };
 }
 
@@ -98,7 +104,7 @@ export function deserializeBackup(bytes: Uint8Array): { data: BackupData; files:
 
 export function validateBackupData(value: unknown): BackupData {
   const root = expectObject(value, 'バックアップ');
-  if (root.version !== BACKUP_VERSION) {
+  if (root.version !== 1 && root.version !== BACKUP_VERSION) {
     throw new Error('対応していないバックアップのバージョンです');
   }
   if (typeof root.exportedAt !== 'string' || root.exportedAt.trim() === '') {
@@ -119,13 +125,49 @@ export function validateBackupData(value: unknown): BackupData {
   const oshis = root.oshis.map((item) => parseOshi(item, ids));
   const oshiIds = new Set(oshis.map((oshi) => oshi.id));
   const purchases = root.purchases.map((item) => parsePurchase(item, ids, oshiIds));
+  const anniversarySource = root.version === 1 ? [] : root.anniversaries;
+  if (!Array.isArray(anniversarySource)) throw new Error('記念日の形式が不正です');
+  if (anniversarySource.length > 1000) throw new Error('記念日の件数が多すぎます');
+  const anniversaries = anniversarySource.map((item) => parseAnniversary(item, ids, oshiIds));
+  let mainOshiId: string | null = null;
+  if (root.version === BACKUP_VERSION && Object.prototype.hasOwnProperty.call(meta, 'mainOshiId')) {
+    if (meta.mainOshiId !== null && typeof meta.mainOshiId !== 'string') {
+      throw new Error('メイン推しの形式が不正です');
+    }
+    mainOshiId = meta.mainOshiId;
+    if (mainOshiId && !oshiIds.has(mainOshiId)) mainOshiId = null;
+  }
 
   return {
     version: BACKUP_VERSION,
     exportedAt: root.exportedAt,
     oshis,
     purchases,
-    meta: { lastBackupAt: meta.lastBackupAt },
+    anniversaries,
+    meta: { lastBackupAt: meta.lastBackupAt, mainOshiId },
+  };
+}
+
+function parseAnniversary(value: unknown, ids: Set<string>, oshiIds: Set<string>): Anniversary {
+  const row = expectObject(value, '記念日');
+  const id = expectId(row.id, ids, '記念日');
+  const oshiId = typeof row.oshiId === 'string' ? row.oshiId : '';
+  if (!oshiIds.has(oshiId)) throw new Error('記念日の推しが見つかりません');
+  if (typeof row.kind !== 'string' || !isAnniversaryKind(row.kind)) throw new Error('記念日の種類が不正です');
+  const title = expectText(row.title, '記念日のタイトル', 60);
+  if (typeof row.date !== 'string' || !isValidISODate(row.date)) throw new Error('記念日の日付が不正です');
+  const repeatsYearly = asBoolean(row.repeatsYearly);
+  if (repeatsYearly === null) throw new Error('毎年繰り返す設定が不正です');
+  return {
+    id,
+    oshiId,
+    kind: row.kind,
+    title,
+    date: row.date,
+    repeatsYearly,
+    shopUrl: row.shopUrl === undefined ? null : expectOptionalUrl(row.shopUrl),
+    createdAt: expectText(row.createdAt, '作成日時', 40),
+    updatedAt: expectText(row.updatedAt, '更新日時', 40),
   };
 }
 

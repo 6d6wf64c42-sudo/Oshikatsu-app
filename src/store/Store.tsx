@@ -2,20 +2,26 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import type { BackupData } from '../domain/backup';
 import {
+  deleteAnniversary,
   deleteOshi,
   deletePurchase,
   getLastBackupAt,
+  getMainOshiId,
+  listAnniversaries,
   listOshis,
   listPurchases,
   replaceAllData,
+  saveAnniversary,
   saveOshi,
   savePurchase,
   setLastBackupAt,
+  setMainOshiId,
+  type AnniversarySaveInput,
   type OshiSaveInput,
   type PurchaseSaveInput,
 } from '../db/repository';
 import { deleteAllImages, deletePath, writeBytes } from '../files/mediaStore';
-import type { Oshi, Purchase } from '../domain/types';
+import type { Anniversary, Oshi, Purchase } from '../domain/types';
 import { errorMessage } from '../utils';
 
 type StoreValue = {
@@ -23,8 +29,13 @@ type StoreValue = {
   error: string | null;
   oshis: Oshi[];
   purchases: Purchase[];
+  anniversaries: Anniversary[];
+  mainOshiId: string | null;
   lastBackupAt: string | null;
   reload: () => Promise<void>;
+  setMainOshi: (id: string | null) => Promise<void>;
+  saveAnniversary: (input: AnniversarySaveInput) => Promise<void>;
+  removeAnniversary: (id: string) => Promise<void>;
   saveOshi: (input: OshiSaveInput) => Promise<void>;
   removeOshi: (id: string) => Promise<void>;
   savePurchase: (input: PurchaseSaveInput) => Promise<void>;
@@ -42,6 +53,8 @@ async function removeFiles(paths: string[]): Promise<void> {
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [oshis, setOshis] = useState<Oshi[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [anniversaries, setAnniversaries] = useState<Anniversary[]>([]);
+  const [mainOshiId, setMainId] = useState<string | null>(null);
   const [lastBackupAt, setBackupAt] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,14 +62,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const reload = useCallback(async () => {
     try {
-      const [nextOshis, nextPurchases, backupAt] = await Promise.all([
+      const [nextOshis, nextPurchases, nextAnniversaries, backupAt, nextMain] = await Promise.all([
         listOshis(),
         listPurchases(),
+        listAnniversaries(),
         getLastBackupAt(),
+        getMainOshiId(),
       ]);
       setOshis(nextOshis);
       setPurchases(nextPurchases);
+      setAnniversaries(nextAnniversaries);
       setBackupAt(backupAt);
+      setMainId(nextMain);
       setError(null);
     } catch (err) {
       if (!loadedRef.current) setError(errorMessage(err));
@@ -78,8 +95,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       error,
       oshis,
       purchases,
+      anniversaries,
+      mainOshiId,
       lastBackupAt,
       reload,
+      setMainOshi: async (id) => {
+        await setMainOshiId(id);
+        await reload();
+      },
+      saveAnniversary: async (input) => {
+        await saveAnniversary(input);
+        await reload();
+      },
+      removeAnniversary: async (id) => {
+        await deleteAnniversary(id);
+        await reload();
+      },
       saveOshi: async (input) => {
         await saveOshi(input);
         await reload();
@@ -111,10 +142,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await reload();
       },
     }),
-    [ready, error, oshis, purchases, lastBackupAt, reload],
+    [ready, error, oshis, purchases, anniversaries, mainOshiId, lastBackupAt, reload],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+export function useMainOshi(): Oshi | null {
+  const { oshis, mainOshiId } = useStore();
+  return oshis.find((oshi) => oshi.id === mainOshiId) ?? oshis[0] ?? null;
 }
 
 export function useStore(): StoreValue {
