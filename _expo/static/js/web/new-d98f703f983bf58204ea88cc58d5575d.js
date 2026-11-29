@@ -1,0 +1,1 @@
+__d(function(g,r,i,a,m,e,d){"use strict";Object.defineProperty(e,'__esModule',{value:!0}),Object.defineProperty(e,"default",{enumerable:!0,get:function(){return c}});var t=r(d[0]),n=r(d[1]),u=r(d[2]);function c(){return(0,u.jsxs)(u.Fragment,{children:[(0,u.jsx)(t.Stack.Screen,{options:{title:'\u63a8\u3057\u3092\u767b\u9332'}}),(0,u.jsx)(n.OshiForm,{})]})}},776,[783,827,6]);
