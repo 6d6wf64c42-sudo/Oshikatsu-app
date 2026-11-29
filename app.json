@@ -1,0 +1,54 @@
+{
+  "expo": {
+    "name": "推し帳",
+    "slug": "oshikatsu",
+    "scheme": "oshikatsu",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.oshicho.mobile"
+    },
+    "android": {
+      "package": "app.oshicho.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#F6F0E8",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "headers": {
+            "Cross-Origin-Embedder-Policy": "credentialless",
+            "Cross-Origin-Opener-Policy": "same-origin"
+          }
+        }
+      ],
+      "expo-status-bar",
+      "expo-sqlite",
+      "expo-image",
+      "expo-sharing",
+      "expo-web-browser",
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "購入したグッズの写真を記録するために、写真ライブラリへアクセスします。",
+          "cameraPermission": "グッズの写真を撮るために、カメラを使用します。",
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}
