@@ -3,11 +3,12 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { isAnniversaryKind } from './anniversary';
 import { normalizeHexColor } from './color';
 import { isValidISODate } from './dates';
+import { goodsStatusFromOpened, isGoodsStatus, isPurchaseCategory, isTicketStatus, isTradeStatus } from './fan';
 import { assertImagePath } from './paths';
-import type { Anniversary, Oshi, Purchase } from './types';
+import type { Anniversary, FanEvent, Oshi, Purchase } from './types';
 import { isHttpUrl } from './url';
 
-export const BACKUP_VERSION = 2 as const;
+export const BACKUP_VERSION = 3 as const;
 
 const MAX_BACKUP_BYTES = 80 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -19,9 +20,11 @@ export type BackupData = {
   oshis: Oshi[];
   purchases: Purchase[];
   anniversaries: Anniversary[];
+  events: FanEvent[];
   meta: {
     lastBackupAt: string | null;
     mainOshiId: string | null;
+    monthlyBudget: number | null;
   };
 };
 
@@ -29,8 +32,10 @@ export function createBackupData(input: {
   oshis: Oshi[];
   purchases: Purchase[];
   anniversaries?: Anniversary[];
+  events?: FanEvent[];
   lastBackupAt: string | null;
   mainOshiId?: string | null;
+  monthlyBudget?: number | null;
   exportedAt: string;
 }): BackupData {
   return {
@@ -39,17 +44,25 @@ export function createBackupData(input: {
     oshis: input.oshis,
     purchases: input.purchases,
     anniversaries: input.anniversaries ?? [],
-    meta: { lastBackupAt: input.lastBackupAt, mainOshiId: input.mainOshiId ?? null },
+    events: input.events ?? [],
+    meta: {
+      lastBackupAt: input.lastBackupAt,
+      mainOshiId: input.mainOshiId ?? null,
+      monthlyBudget: input.monthlyBudget ?? null,
+    },
   };
 }
 
-export function collectImagePaths(oshis: Oshi[], purchases: Purchase[]): string[] {
+export function collectImagePaths(oshis: Oshi[], purchases: Purchase[], events: FanEvent[] = []): string[] {
   const paths = new Set<string>();
   for (const oshi of oshis) {
     if (oshi.imagePath) paths.add(assertImagePath(oshi.imagePath));
   }
   for (const purchase of purchases) {
     for (const path of purchase.photoPaths) paths.add(assertImagePath(path));
+  }
+  for (const event of events) {
+    for (const path of event.photoPaths) paths.add(assertImagePath(path));
   }
   return Array.from(paths);
 }
@@ -104,7 +117,7 @@ export function deserializeBackup(bytes: Uint8Array): { data: BackupData; files:
 
 export function validateBackupData(value: unknown): BackupData {
   const root = expectObject(value, 'バックアップ');
-  if (root.version !== 1 && root.version !== BACKUP_VERSION) {
+  if (root.version !== 1 && root.version !== 2 && root.version !== BACKUP_VERSION) {
     throw new Error('対応していないバックアップのバージョンです');
   }
   if (typeof root.exportedAt !== 'string' || root.exportedAt.trim() === '') {
@@ -129,13 +142,28 @@ export function validateBackupData(value: unknown): BackupData {
   if (!Array.isArray(anniversarySource)) throw new Error('記念日の形式が不正です');
   if (anniversarySource.length > 1000) throw new Error('記念日の件数が多すぎます');
   const anniversaries = anniversarySource.map((item) => parseAnniversary(item, ids, oshiIds));
+  const eventSource = root.version === BACKUP_VERSION ? root.events : [];
+  if (!Array.isArray(eventSource)) throw new Error('参戦記録の形式が不正です');
+  if (eventSource.length > 2000) throw new Error('参戦記録の件数が多すぎます');
+  const events = eventSource.map((item) => parseEvent(item, ids, oshiIds));
+  const eventIds = new Set(events.map((event) => event.id));
+  for (const purchase of purchases) {
+    if (purchase.eventId && !eventIds.has(purchase.eventId)) purchase.eventId = null;
+  }
   let mainOshiId: string | null = null;
-  if (root.version === BACKUP_VERSION && Object.prototype.hasOwnProperty.call(meta, 'mainOshiId')) {
+  if (root.version !== 1 && Object.prototype.hasOwnProperty.call(meta, 'mainOshiId')) {
     if (meta.mainOshiId !== null && typeof meta.mainOshiId !== 'string') {
       throw new Error('メイン推しの形式が不正です');
     }
     mainOshiId = meta.mainOshiId;
     if (mainOshiId && !oshiIds.has(mainOshiId)) mainOshiId = null;
+  }
+  let monthlyBudget: number | null = null;
+  if (root.version === BACKUP_VERSION && Object.prototype.hasOwnProperty.call(meta, 'monthlyBudget')) {
+    if (meta.monthlyBudget !== null && !isIntegerInRange(meta.monthlyBudget, 0, 100_000_000)) {
+      throw new Error('月の予算が不正です');
+    }
+    monthlyBudget = meta.monthlyBudget === null ? null : meta.monthlyBudget;
   }
 
   return {
@@ -144,7 +172,8 @@ export function validateBackupData(value: unknown): BackupData {
     oshis,
     purchases,
     anniversaries,
-    meta: { lastBackupAt: meta.lastBackupAt, mainOshiId },
+    events,
+    meta: { lastBackupAt: meta.lastBackupAt, mainOshiId, monthlyBudget },
   };
 }
 
@@ -195,6 +224,7 @@ function parseOshi(value: unknown, ids: Set<string>): Oshi {
     color,
     imagePath,
     shopLinks,
+    startedOn: expectOptionalDate(row.startedOn),
     createdAt: expectText(row.createdAt, '作成日時', 40),
     updatedAt: expectText(row.updatedAt, '更新日時', 40),
   };
@@ -211,8 +241,24 @@ function parsePurchase(value: unknown, ids: Set<string>, oshiIds: Set<string>): 
   if (typeof row.purchasedAt !== 'string' || !isValidISODate(row.purchasedAt)) {
     throw new Error('購入日が不正です');
   }
-  const opened = asBoolean(row.opened);
-  if (opened === null) throw new Error('開封状況が不正です');
+  const openedFlag = asBoolean(row.opened);
+  const goodsStatus =
+    typeof row.goodsStatus === 'string' && isGoodsStatus(row.goodsStatus)
+      ? row.goodsStatus
+      : openedFlag === null
+        ? null
+        : goodsStatusFromOpened(openedFlag);
+  if (!goodsStatus) throw new Error('グッズの状態が不正です');
+  const tradeStatus =
+    row.tradeStatus === undefined ? 'none' : typeof row.tradeStatus === 'string' && isTradeStatus(row.tradeStatus) ? row.tradeStatus : null;
+  if (!tradeStatus) throw new Error('譲渡の状態が不正です');
+  const category =
+    row.category === undefined ? 'goods' : typeof row.category === 'string' && isPurchaseCategory(row.category) ? row.category : null;
+  if (!category) throw new Error('支出の種類が不正です');
+  const eventId = row.eventId === undefined || row.eventId === null ? null : typeof row.eventId === 'string' ? row.eventId : null;
+  if (row.eventId !== undefined && row.eventId !== null && eventId === null) throw new Error('参戦記録の紐づけが不正です');
+  const tradeMemo = row.tradeMemo === undefined ? '' : typeof row.tradeMemo === 'string' ? row.tradeMemo.slice(0, 200) : null;
+  if (tradeMemo === null) throw new Error('譲渡メモが不正です');
   const purchaseUrl = expectOptionalUrl(row.purchaseUrl);
   const memo = typeof row.memo === 'string' ? row.memo.slice(0, 1000) : null;
   if (memo === null) throw new Error('メモが不正です');
@@ -230,7 +276,12 @@ function parsePurchase(value: unknown, ids: Set<string>, oshiIds: Set<string>): 
     amount: row.amount,
     quantity: row.quantity,
     purchasedAt: row.purchasedAt,
-    opened,
+    opened: goodsStatus === 'opened',
+    goodsStatus,
+    tradeStatus,
+    tradeMemo,
+    eventId,
+    category,
     purchaseUrl,
     memo,
     photoPaths,
@@ -260,6 +311,52 @@ function expectText(value: unknown, label: string, max: number): string {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > max) throw new Error(`${label}が不正です`);
   return trimmed;
+}
+
+function parseEvent(value: unknown, ids: Set<string>, oshiIds: Set<string>): FanEvent {
+  const row = expectObject(value, '参戦記録');
+  const id = expectId(row.id, ids, '参戦記録');
+  const oshiId = typeof row.oshiId === 'string' ? row.oshiId : '';
+  if (!oshiIds.has(oshiId)) throw new Error('参戦記録の推しが見つかりません');
+  const title = expectText(row.title, '公演名', 60);
+  if (typeof row.date !== 'string' || !isValidISODate(row.date)) throw new Error('開催日が不正です');
+  const venue = expectOptionalShort(row.venue, '会場', 80);
+  if (typeof row.ticketStatus !== 'string' || !isTicketStatus(row.ticketStatus)) throw new Error('チケットの状態が不正です');
+  const seat = expectOptionalShort(row.seat, '座席', 40);
+  const memo = expectOptionalShort(row.memo, 'メモ', 200);
+  const prompted = row.attendancePrompted === undefined ? false : asBoolean(row.attendancePrompted);
+  if (prompted === null) throw new Error('参戦の確認状態が不正です');
+  if (!Array.isArray(row.photoPaths) || row.photoPaths.length > 3) throw new Error('写真の形式が不正です');
+  return {
+    id,
+    oshiId,
+    title,
+    date: row.date,
+    venue,
+    ticketStatus: row.ticketStatus,
+    seat,
+    ticketUrl: row.ticketUrl === undefined ? null : expectOptionalUrl(row.ticketUrl),
+    memo,
+    attendancePrompted: prompted,
+    photoPaths: row.photoPaths.map((path) => {
+      if (typeof path !== 'string') throw new Error('写真の形式が不正です');
+      return assertImagePath(path);
+    }),
+    createdAt: expectText(row.createdAt, '作成日時', 40),
+    updatedAt: expectText(row.updatedAt, '更新日時', 40),
+  };
+}
+
+function expectOptionalDate(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !isValidISODate(value)) throw new Error('推し始めた日が不正です');
+  return value;
+}
+
+function expectOptionalShort(value: unknown, label: string, max: number): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string' || value.trim().length > max) throw new Error(`${label}が不正です`);
+  return value.trim();
 }
 
 function expectOptionalPath(value: unknown): string | null {

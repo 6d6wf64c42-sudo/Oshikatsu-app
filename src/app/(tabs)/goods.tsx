@@ -3,8 +3,10 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { CollectionShelves } from '../../components/CollectionShelf';
-import { Chip, EmptyState, LocalImage, MonthPager, Screen, T } from '../../components/ui';
+import { Chip, EmptyState, LocalImage, MonthPager, Screen, T, TextField } from '../../components/ui';
 import { softenColor } from '../../domain/color';
+import { GOODS_STATUS_LABEL, filterGoods } from '../../domain/fan';
+import type { GoodsStatus } from '../../domain/types';
 import { currentYearMonth, formatMonthTitle, shiftMonth } from '../../domain/dates';
 import { filterPurchases, formatYen } from '../../domain/money';
 import { useMainOshi, useStore } from '../../store/Store';
@@ -20,12 +22,15 @@ export default function GoodsScreen() {
   const [oshiId, setOshiId] = useState<string | null>(null);
   const [month, setMonth] = useState<{ year: number; month: number } | null>(null);
   const [unopenedOnly, setUnopenedOnly] = useState(false);
+  const [query, setQuery] = useState('');
+  const [goodsStatus, setGoodsStatus] = useState<GoodsStatus | null>(null);
+  const [tradableOnly, setTradableOnly] = useState(false);
   const oshiById = new Map(oshis.map((oshi) => [oshi.id, oshi]));
-  const filtered = filterPurchases(purchases, {
-    oshiId,
+  const names = new Map(oshis.map((oshi) => [oshi.id, oshi.name]));
+  const searched = filterGoods(purchases, names, { query, oshiId, goodsStatus, tradableOnly, unopenedOnly });
+  const filtered = filterPurchases(searched, {
     year: month?.year,
     month: month?.month,
-    unopenedOnly,
   });
 
   return (
@@ -33,12 +38,26 @@ export default function GoodsScreen() {
       <T weight="display" style={styles.title}>
         グッズ
       </T>
+      <TextField label="検索" value={query} onChangeText={setQuery} placeholder="商品名・メモ・推し" />
+      <View style={styles.filters}>
+        {(Object.keys(GOODS_STATUS_LABEL) as GoodsStatus[]).map((status) => (
+          <Chip key={status} label={GOODS_STATUS_LABEL[status]} selected={goodsStatus === status} onPress={() => setGoodsStatus((current) => (current === status ? null : status))} />
+        ))}
+        <Chip label="出せる" selected={tradableOnly} onPress={() => setTradableOnly((value) => !value)} />
+        {query || goodsStatus || tradableOnly || unopenedOnly ? (
+          <Chip label="条件を消す" selected={false} onPress={() => { setQuery(''); setGoodsStatus(null); setTradableOnly(false); setUnopenedOnly(false); }} />
+        ) : null}
+      </View>
       <View style={styles.modeRow}>
         <Chip label="棚" selected={view === 'shelf'} onPress={() => setView('shelf')} />
         <Chip label="一覧" selected={view === 'list'} onPress={() => setView('list')} />
       </View>
       {view === 'shelf' ? (
-        <CollectionShelves oshis={oshis} purchases={purchases} />
+        searched.length === 0 ? (
+          <EmptyState title="条件に合うグッズはありません" body="検索や絞り込みを消すと、棚の全体に戻れます。" actionLabel="条件を消す" onAction={() => { setQuery(''); setGoodsStatus(null); setTradableOnly(false); setUnopenedOnly(false); }} />
+        ) : (
+          <CollectionShelves oshis={oshis} purchases={searched} />
+        )
       ) : (
         <>
       <T style={styles.count}>{filtered.length}件</T>

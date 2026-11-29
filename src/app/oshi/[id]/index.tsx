@@ -6,6 +6,7 @@ import { EmptyState, LocalImage, Screen, SecondaryButton, T } from '../../../com
 import { anniversaryKindLabel, countdownLabel, upcomingCountdowns } from '../../../domain/anniversary';
 import { softenColor, textOnColor } from '../../../domain/color';
 import { formatLongDate, todayISODate } from '../../../domain/dates';
+import { attendanceCount, collectionPoints, daysAsFan } from '../../../domain/fan';
 import { formatYen, totalForOshi } from '../../../domain/money';
 import { openExternalUrl } from '../../../files/links';
 import { useStore } from '../../../store/Store';
@@ -16,13 +17,16 @@ import { useDialog } from '../../../components/dialogs';
 export default function OshiRoomScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const id = singleParam(params.id);
-  const { oshis, purchases, anniversaries, setMainOshi, mainOshiId } = useStore();
+  const { oshis, purchases, anniversaries, events, setMainOshi, mainOshiId } = useStore();
   const dialog = useDialog();
   const oshi = oshis.find((item) => item.id === id);
   const mine = anniversaries.filter((item) => item.oshiId === id);
   const countdowns = upcomingCountdowns(mine, todayISODate());
   const countdownById = new Map(countdowns.map((item) => [item.id, item]));
   const spent = id ? totalForOshi(purchases, id) : { total: 0, count: 0 };
+  const attended = id ? attendanceCount(events, id) : 0;
+  const points = collectionPoints(purchases.filter((item) => item.oshiId === id));
+  const days = oshi ? daysAsFan(oshi.startedOn, todayISODate()) : null;
 
   if (!oshi) {
     return (
@@ -54,6 +58,15 @@ export default function OshiRoomScreen() {
             {oshi.name}
           </T>
           <T style={styles.muted}>推しの部屋</T>
+          <T>参戦 {attended}回 ・ コレクション {points}点{days !== null ? ` ・ 推して ${days}日` : ''}</T>
+          <View style={styles.sectionHead}>
+            <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/event/new', params: { oshiId: oshi.id } })}>
+              <T weight="medium" style={{ color: oshi.color }}>現場を記録</T>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/share', params: { kind: 'oshi', oshiId: oshi.id } })}>
+              <T weight="medium" style={{ color: oshi.color }}>カードを作る</T>
+            </Pressable>
+          </View>
           {mainOshiId === oshi.id ? (
             <T weight="bold" style={{ color: oshi.color }}>
               メイン推し

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { DEFAULT_OSHI_COLOR, OSHI_PALETTE, normalizeHexColor, textOnColor } from '../domain/color';
+import { isValidISODate, shiftISODate, todayISODate } from '../domain/dates';
 import { createId } from '../domain/id';
 import type { Oshi } from '../domain/types';
 import { isHttpUrl } from '../domain/url';
@@ -18,6 +19,7 @@ import {
   LocalImage,
   PrimaryButton,
   Screen,
+  IconButton,
   SecondaryButton,
   T,
   TextButton,
@@ -32,6 +34,7 @@ export function OshiForm({ oshi }: { oshi?: Oshi }) {
   const [draftId] = useState(() => oshi?.id ?? createId());
   const originalPath = oshi?.imagePath ?? null;
   const [name, setName] = useState(oshi?.name ?? '');
+  const [startedOn, setStartedOn] = useState(oshi?.startedOn ?? '');
   const [colorText, setColorText] = useState(oshi?.color ?? DEFAULT_OSHI_COLOR);
   const [imagePath, setImagePath] = useState<string | null>(oshi?.imagePath ?? null);
   const [links, setLinks] = useState<LinkDraft[]>(
@@ -97,6 +100,7 @@ export function OshiForm({ oshi }: { oshi?: Oshi }) {
     const trimmed = name.trim();
     if (!trimmed) nextErrors.name = '名前を入力してください';
     if (!normalized) nextErrors.color = '#RRGGBB の形式で入力してください';
+    if (startedOn.trim() && !isValidISODate(startedOn.trim())) nextErrors.startedOn = 'YYYY-MM-DD の形式で入力してください';
     const shopLinks: { id: string; label: string; url: string }[] = [];
     links.forEach((link, index) => {
       const label = link.label.trim();
@@ -115,6 +119,7 @@ export function OshiForm({ oshi }: { oshi?: Oshi }) {
         name: trimmed,
         color: normalized,
         imagePath,
+        startedOn: startedOn.trim() || null,
         shopLinks,
       });
       savedRef.current = true;
@@ -201,6 +206,33 @@ export function OshiForm({ oshi }: { oshi?: Oshi }) {
         error={errors.name}
         maxLength={60}
       />
+      <View style={styles.block}>
+        <T weight="medium" style={styles.caption}>
+          推し始めた日（任意）
+        </T>
+        <View style={styles.dateRow}>
+          <IconButton
+            icon="chevron-back"
+            label="前日"
+            onPress={() => setStartedOn((value) => (isValidISODate(value) ? shiftISODate(value, -1) : todayISODate()))}
+          />
+          <TextField
+            label="日付"
+            value={startedOn}
+            onChangeText={setStartedOn}
+            placeholder="YYYY-MM-DD"
+            autoCapitalize="none"
+            error={errors.startedOn}
+            containerStyle={styles.dateInput}
+          />
+          <IconButton
+            icon="chevron-forward"
+            label="翌日"
+            onPress={() => setStartedOn((value) => (isValidISODate(value) ? shiftISODate(value, 1) : todayISODate()))}
+          />
+        </View>
+        {startedOn ? <TextButton label="日付を消す" onPress={() => setStartedOn('')} /> : null}
+      </View>
 
       <View style={styles.block}>
         <T weight="medium" style={styles.caption}>
@@ -295,6 +327,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   block: { gap: 10, marginTop: 8, marginBottom: 20 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dateInput: { flex: 1 },
   caption: { fontSize: 13, color: colors.muted },
   hint: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   palette: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },

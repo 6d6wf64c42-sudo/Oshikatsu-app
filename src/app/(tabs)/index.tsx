@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { CollectionShelves } from '../../components/CollectionShelf';
 import { EmptyState, LocalImage, OshiAvatar, Screen, T } from '../../components/ui';
 import { anniversaryKindLabel, countdownLabel, upcomingCountdowns } from '../../domain/anniversary';
+import { TICKET_STATUS_LABEL, nextUpcomingEvent, todayTasks } from '../../domain/fan';
 import { softenColor, textOnColor } from '../../domain/color';
 import { currentYearMonth, formatMonthTitle, todayISODate } from '../../domain/dates';
 import { formatYen, monthSummary, recentPurchases } from '../../domain/money';
@@ -11,7 +12,7 @@ import { useMainOshi, useStore } from '../../store/Store';
 import { colors } from '../../theme';
 
 export default function HomeScreen() {
-  const { oshis, purchases, anniversaries, mainOshiId, setMainOshi } = useStore();
+  const { oshis, purchases, anniversaries, events, mainOshiId, setMainOshi } = useStore();
   const main = useMainOshi();
   const wash = main ? softenColor(main.color, 0.9) : colors.bg;
   const { year, month } = currentYearMonth();
@@ -20,6 +21,13 @@ export default function HomeScreen() {
   const oshiById = new Map(oshis.map((oshi) => [oshi.id, oshi]));
   const recent = recentPurchases(purchases.filter((item) => !main || item.oshiId === main.id), 6);
   const explicit = Boolean(main && main.id === mainOshiId);
+  const today = todayISODate();
+  const upcoming = nextUpcomingEvent(events, today);
+  const tasks = todayTasks(
+    events,
+    purchases.map((item) => ({ ...item, eventDate: events.find((event) => event.id === item.eventId)?.date ?? null })),
+    today,
+  );
 
   return (
     <Screen insetTop background={wash}>
@@ -90,6 +98,39 @@ export default function HomeScreen() {
               </View>
             </View>
           </Pressable>
+
+          <View style={styles.actionRow}>
+            <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/event/new', params: { oshiId: main.id } })} style={styles.action}>
+              <T weight="medium">現場を記録</T>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/share', params: { kind: 'month' } })} style={styles.action}>
+              <T weight="medium">カードを作る</T>
+            </Pressable>
+          </View>
+
+          <T weight="display" style={styles.section}>次の現場</T>
+          {upcoming ? (
+            <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/event/[id]', params: { id: upcoming.id } })} style={styles.countdown}>
+              <View style={styles.countdownBody}>
+                <T style={styles.kind}>{TICKET_STATUS_LABEL[upcoming.ticketStatus]}</T>
+                <T weight="bold">{upcoming.title}</T>
+                <T style={styles.hint}>{upcoming.date}{upcoming.venue ? ` ・ ${upcoming.venue}` : ''}</T>
+              </View>
+            </Pressable>
+          ) : (
+            <T style={styles.hint}>次のライブやイベントは、まだ入っていません。</T>
+          )}
+          {tasks.length > 0 ? (
+            <View style={styles.countdownList}>
+              <T weight="medium" style={styles.hint}>今日やること</T>
+              {tasks.map((task) => (
+                <View key={task.id} style={styles.task}>
+                  <T weight="bold">{task.title}</T>
+                  <T style={styles.hint}>{task.detail}</T>
+                </View>
+              ))}
+            </View>
+          ) : null}
 
           <T weight="display" style={styles.section}>
             次の記念日
@@ -191,6 +232,9 @@ const styles = StyleSheet.create({
   kind: { color: colors.muted, fontSize: 12 },
   days: { fontSize: 22 },
   recentNote: { color: colors.muted, fontSize: 12, marginTop: 8 },
+  actionRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  action: { flex: 1, backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.line, paddingVertical: 12, alignItems: 'center' },
+  task: { backgroundColor: colors.surface, borderRadius: 14, padding: 12, gap: 2 },
   spend: {
     marginTop: 22,
     backgroundColor: colors.surface,

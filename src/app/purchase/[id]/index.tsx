@@ -5,6 +5,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } f
 import { useDialog } from '../../../components/dialogs';
 import { EmptyState, LocalImage, OshiAvatar, PrimaryButton, Screen, SecondaryButton, T, TextButton } from '../../../components/ui';
 import { formatLongDate } from '../../../domain/dates';
+import { GOODS_STATUS_LABEL, TRADE_STATUS_LABEL } from '../../../domain/fan';
 import { formatYen } from '../../../domain/money';
 import type { ShopLink } from '../../../domain/types';
 import { openExternalUrl } from '../../../files/links';
@@ -134,15 +135,12 @@ export default function PurchaseDetailScreen() {
               {formatYen(purchase.amount)}
             </T>
           </View>
-          {!purchase.opened ? (
-            <View style={styles.seal}>
-              <T weight="bold" style={styles.sealText}>
-                未開封
-              </T>
-            </View>
-          ) : (
-            <T style={styles.opened}>開封済み</T>
-          )}
+          <View style={styles.seal}>
+            <T weight="bold" style={styles.sealText}>
+              {GOODS_STATUS_LABEL[purchase.goodsStatus]}
+            </T>
+          </View>
+          {purchase.tradeStatus !== 'none' ? <T style={styles.opened}>{TRADE_STATUS_LABEL[purchase.tradeStatus]}</T> : null}
         </View>
 
         {oshi ? (

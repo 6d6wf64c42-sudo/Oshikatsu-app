@@ -82,9 +82,11 @@ function ShelfItem({ card, color }: { card: ShelfCard; color: string }) {
           </View>
         ) : null}
       </View>
-      <T numberOfLines={2} weight="medium" style={styles.name}>
-        {card.productName} {card.quantity}個
-      </T>
+            <T numberOfLines={2} weight="medium" style={styles.name}>
+              {card.productName} {card.quantity}個
+            </T>
+            {card.awaitingPayment ? <T style={styles.note}>支払い待ち</T> : card.reserved ? <T style={styles.note}>予約中</T> : null}
+            {card.tradable ? <T style={styles.note}>出せる</T> : null}
     </Pressable>
   );
 }
@@ -122,6 +124,7 @@ const styles = StyleSheet.create({
   },
   sealText: { color: colors.white, fontSize: 11 },
   name: { fontSize: 13, lineHeight: 18 },
+  note: { color: colors.muted, fontSize: 11 },
   plank: {
     marginTop: -2,
     height: 12,

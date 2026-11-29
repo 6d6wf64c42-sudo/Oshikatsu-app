@@ -7,7 +7,15 @@ export type SpendItem = {
   purchasedAt: string;
   createdAt?: string;
   opened?: boolean;
+  goodsStatus?: 'wanted' | 'reserved' | 'awaiting_payment' | 'unopened' | 'opened';
 };
+
+/** 欲しいは支出に入れない。予約中と支払い待ちは予定。それ以外は確定。状態が無い古い記録は確定。 */
+export function spendClass(item: { goodsStatus?: SpendItem['goodsStatus'] }): 'confirmed' | 'planned' | 'excluded' {
+  if (!item.goodsStatus || item.goodsStatus === 'unopened' || item.goodsStatus === 'opened') return 'confirmed';
+  if (item.goodsStatus === 'reserved' || item.goodsStatus === 'awaiting_payment') return 'planned';
+  return 'excluded';
+}
 
 export type OshiSlice = {
   id: string;
@@ -55,7 +63,15 @@ export function purchasesInMonth<T extends { purchasedAt: string }>(
 }
 
 export function monthSummary(items: SpendItem[], year: number, month: number): MonthSummary {
-  const rows = purchasesInMonth(items, year, month);
+  const rows = purchasesInMonth(items, year, month).filter((row) => spendClass(row) === 'confirmed');
+  return {
+    total: rows.reduce((sum, row) => sum + row.amount, 0),
+    count: rows.length,
+  };
+}
+
+export function plannedSpend(items: SpendItem[], year: number, month: number): MonthSummary {
+  const rows = purchasesInMonth(items, year, month).filter((row) => spendClass(row) === 'planned');
   return {
     total: rows.reduce((sum, row) => sum + row.amount, 0),
     count: rows.length,
@@ -113,13 +129,13 @@ export function groupByDate<T extends { purchasedAt: string; createdAt?: string 
     }));
 }
 
-export function filterPurchases<T extends { oshiId: string; purchasedAt: string; opened: boolean }>(
-  items: T[],
-  filter: PurchaseFilter,
-): T[] {
+export function filterPurchases<
+  T extends { oshiId: string; purchasedAt: string; opened: boolean; goodsStatus?: SpendItem['goodsStatus'] },
+>(items: T[], filter: PurchaseFilter): T[] {
   return items.filter((item) => {
     if (filter.oshiId && item.oshiId !== filter.oshiId) return false;
-    if (filter.unopenedOnly && item.opened) return false;
+    const unopened = item.goodsStatus ? item.goodsStatus === 'unopened' : !item.opened;
+    if (filter.unopenedOnly && !unopened) return false;
     if (filter.year != null && filter.month != null) {
       if (!isValidISODate(item.purchasedAt)) return false;
       const parsed = parseISODate(item.purchasedAt);
@@ -134,13 +150,13 @@ export function recentPurchases<T extends { createdAt: string }>(items: T[], lim
 }
 
 export function totalForOshi(
-  items: { oshiId: string; amount: number }[],
+  items: { oshiId: string; amount: number; goodsStatus?: SpendItem['goodsStatus'] }[],
   oshiId: string,
 ): { total: number; count: number } {
   let total = 0;
   let count = 0;
   for (const item of items) {
-    if (item.oshiId !== oshiId) continue;
+    if (item.oshiId !== oshiId || spendClass(item) !== 'confirmed') continue;
     total += item.amount;
     count += 1;
   }

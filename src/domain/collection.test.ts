@@ -12,6 +12,11 @@ function purchase(overrides: Partial<Purchase>): Purchase {
     quantity: 1,
     purchasedAt: '2026-11-01',
     opened: false,
+    goodsStatus: 'unopened',
+    tradeStatus: 'none',
+    tradeMemo: '',
+    eventId: null,
+    category: 'goods',
     purchaseUrl: null,
     memo: '',
     photoPaths: [],
@@ -24,7 +29,7 @@ function purchase(overrides: Partial<Purchase>): Purchase {
 describe('buildShelves', () => {
   it('groups the same goods, sums quantity, and keeps an unopened badge', () => {
     const shelves = buildShelves([
-      purchase({ id: 'old', quantity: 10, opened: true, createdAt: '2026-10-01T00:00:00.000Z', photoPaths: ['images/purchase/old/a.jpg'] }),
+      purchase({ id: 'old', quantity: 10, opened: true, goodsStatus: 'opened', createdAt: '2026-10-01T00:00:00.000Z', photoPaths: ['images/purchase/old/a.jpg'] }),
       purchase({ id: 'new', quantity: 2, opened: false, createdAt: '2026-11-02T00:00:00.000Z', photoPaths: ['images/purchase/new/a.jpg'], productName: ' 缶バッジ ' }),
       purchase({ id: 'other', oshiId: 'm', productName: 'アクスタ', quantity: 1, photoPaths: ['images/purchase/m/a.jpg'] }),
     ]);

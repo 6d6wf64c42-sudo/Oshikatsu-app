@@ -3,25 +3,31 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { BackupData } from '../domain/backup';
 import {
   deleteAnniversary,
+  deleteEvent,
   deleteOshi,
   deletePurchase,
   getLastBackupAt,
   getMainOshiId,
+  getMonthlyBudget,
   listAnniversaries,
+  listEvents,
   listOshis,
   listPurchases,
   replaceAllData,
   saveAnniversary,
+  saveEvent,
   saveOshi,
   savePurchase,
   setLastBackupAt,
   setMainOshiId,
+  setMonthlyBudget,
   type AnniversarySaveInput,
+  type EventSaveInput,
   type OshiSaveInput,
   type PurchaseSaveInput,
 } from '../db/repository';
 import { deleteAllImages, deletePath, writeBytes } from '../files/mediaStore';
-import type { Anniversary, Oshi, Purchase } from '../domain/types';
+import type { Anniversary, FanEvent, Oshi, Purchase } from '../domain/types';
 import { errorMessage } from '../utils';
 
 type StoreValue = {
@@ -30,10 +36,15 @@ type StoreValue = {
   oshis: Oshi[];
   purchases: Purchase[];
   anniversaries: Anniversary[];
+  events: FanEvent[];
   mainOshiId: string | null;
+  monthlyBudget: number | null;
   lastBackupAt: string | null;
   reload: () => Promise<void>;
   setMainOshi: (id: string | null) => Promise<void>;
+  setMonthlyBudget: (amount: number | null) => Promise<void>;
+  saveEvent: (input: EventSaveInput) => Promise<void>;
+  removeEvent: (id: string) => Promise<void>;
   saveAnniversary: (input: AnniversarySaveInput) => Promise<void>;
   removeAnniversary: (id: string) => Promise<void>;
   saveOshi: (input: OshiSaveInput) => Promise<void>;
@@ -54,7 +65,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [oshis, setOshis] = useState<Oshi[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [anniversaries, setAnniversaries] = useState<Anniversary[]>([]);
+  const [events, setEvents] = useState<FanEvent[]>([]);
   const [mainOshiId, setMainId] = useState<string | null>(null);
+  const [monthlyBudget, setBudget] = useState<number | null>(null);
   const [lastBackupAt, setBackupAt] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,18 +75,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const reload = useCallback(async () => {
     try {
-      const [nextOshis, nextPurchases, nextAnniversaries, backupAt, nextMain] = await Promise.all([
+      const [nextOshis, nextPurchases, nextAnniversaries, nextEvents, backupAt, nextMain, nextBudget] = await Promise.all([
         listOshis(),
         listPurchases(),
         listAnniversaries(),
+        listEvents(),
         getLastBackupAt(),
         getMainOshiId(),
+        getMonthlyBudget(),
       ]);
       setOshis(nextOshis);
       setPurchases(nextPurchases);
       setAnniversaries(nextAnniversaries);
+      setEvents(nextEvents);
       setBackupAt(backupAt);
       setMainId(nextMain);
+      setBudget(nextBudget);
       setError(null);
     } catch (err) {
       if (!loadedRef.current) setError(errorMessage(err));
@@ -96,11 +113,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       oshis,
       purchases,
       anniversaries,
+      events,
       mainOshiId,
+      monthlyBudget,
       lastBackupAt,
       reload,
       setMainOshi: async (id) => {
         await setMainOshiId(id);
+        await reload();
+      },
+      setMonthlyBudget: async (amount) => {
+        await setMonthlyBudget(amount);
+        await reload();
+      },
+      saveEvent: async (input) => {
+        await saveEvent(input);
+        await reload();
+      },
+      removeEvent: async (id) => {
+        const paths = await deleteEvent(id);
+        await removeFiles(paths);
         await reload();
       },
       saveAnniversary: async (input) => {
@@ -142,7 +174,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await reload();
       },
     }),
-    [ready, error, oshis, purchases, anniversaries, mainOshiId, lastBackupAt, reload],
+    [ready, error, oshis, purchases, anniversaries, events, mainOshiId, monthlyBudget, lastBackupAt, reload],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

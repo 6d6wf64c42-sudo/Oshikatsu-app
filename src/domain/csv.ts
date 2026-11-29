@@ -1,3 +1,4 @@
+import { GOODS_STATUS_LABEL } from './fan';
 import type { Oshi, Purchase } from './types';
 
 function escapeCsv(value: string): string {
@@ -19,7 +20,7 @@ export function toSpendingCsv(purchases: Purchase[], oshis: Oshi[]): string {
       purchase.productName,
       String(purchase.amount),
       String(purchase.quantity),
-      purchase.opened ? '開封済み' : '未開封',
+      GOODS_STATUS_LABEL[purchase.goodsStatus] ?? (purchase.opened ? '開封済み' : '未開封'),
       purchase.purchaseUrl ?? '',
       purchase.memo,
     ]),

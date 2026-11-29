@@ -14,7 +14,7 @@ import { colors } from '../../theme';
 import { errorMessage } from '../../utils';
 
 export default function SettingsScreen() {
-  const { oshis, purchases, anniversaries, mainOshiId, lastBackupAt, markExported, restoreAll } = useStore();
+  const { oshis, purchases, anniversaries, events, mainOshiId, monthlyBudget, lastBackupAt, markExported, restoreAll } = useStore();
   const dialog = useDialog();
   const [busy, setBusy] = useState<null | 'export' | 'restore' | 'csv'>(null);
 
@@ -23,7 +23,7 @@ export default function SettingsScreen() {
     try {
       const exportedAt = new Date().toISOString();
       const files: Record<string, Uint8Array> = {};
-      for (const path of collectImagePaths(oshis, purchases)) {
+      for (const path of collectImagePaths(oshis, purchases, events)) {
         const bytes = await readBytes(path);
         if (bytes) files[path] = bytes;
       }
@@ -31,7 +31,9 @@ export default function SettingsScreen() {
         oshis,
         purchases,
         anniversaries,
+        events,
         mainOshiId,
+        monthlyBudget,
         lastBackupAt: exportedAt,
         exportedAt,
       });

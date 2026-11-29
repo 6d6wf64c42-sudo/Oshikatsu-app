@@ -1,6 +1,7 @@
 import type { BackupData } from '../domain/backup';
 import { createId } from '../domain/id';
-import type { Anniversary, AnniversaryKind, Oshi, Purchase, ShopLink } from '../domain/types';
+import { isGoodsStatus, isPurchaseCategory, isTicketStatus, isTradeStatus } from '../domain/fan';
+import type { Anniversary, AnniversaryKind, FanEvent, GoodsStatus, Oshi, Purchase, PurchaseCategory, ShopLink, TicketStatus, TradeStatus } from '../domain/types';
 import { getDatabase } from './database';
 
 export type OshiSaveInput = {
@@ -9,6 +10,7 @@ export type OshiSaveInput = {
   color: string;
   imagePath: string | null;
   shopLinks: ShopLink[];
+  startedOn: string | null;
 };
 
 export type PurchaseSaveInput = {
@@ -19,8 +21,27 @@ export type PurchaseSaveInput = {
   quantity: number;
   purchasedAt: string;
   opened: boolean;
+  goodsStatus: GoodsStatus;
+  tradeStatus: TradeStatus;
+  tradeMemo: string;
+  eventId: string | null;
+  category: PurchaseCategory;
   purchaseUrl: string | null;
   memo: string;
+  photoPaths: string[];
+};
+
+export type EventSaveInput = {
+  id: string;
+  oshiId: string;
+  title: string;
+  date: string;
+  venue: string;
+  ticketStatus: TicketStatus;
+  seat: string;
+  ticketUrl: string | null;
+  memo: string;
+  attendancePrompted: boolean;
   photoPaths: string[];
 };
 
@@ -29,6 +50,7 @@ type OshiRow = {
   name: string;
   color: string;
   image_path: string | null;
+  started_on: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -49,6 +71,11 @@ type PurchaseRow = {
   quantity: number;
   purchased_at: string;
   opened: number;
+  goods_status: string | null;
+  trade_status: string | null;
+  trade_memo: string | null;
+  event_id: string | null;
+  category: string | null;
   purchase_url: string | null;
   memo: string;
   created_at: string;
@@ -78,6 +105,7 @@ export async function listOshis(): Promise<Oshi[]> {
     color: row.color,
     imagePath: row.image_path,
     shopLinks: byOshi.get(row.id) ?? [],
+    startedOn: row.started_on,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }));
@@ -104,7 +132,12 @@ export async function listPurchases(): Promise<Purchase[]> {
     amount: row.amount,
     quantity: row.quantity,
     purchasedAt: row.purchased_at,
-    opened: row.opened === 1,
+    opened: (row.goods_status ?? (row.opened === 1 ? 'opened' : 'unopened')) === 'opened',
+    goodsStatus: isGoodsStatus(row.goods_status ?? '') ? (row.goods_status as GoodsStatus) : row.opened === 1 ? 'opened' : 'unopened',
+    tradeStatus: isTradeStatus(row.trade_status ?? '') ? (row.trade_status as TradeStatus) : 'none',
+    tradeMemo: row.trade_memo ?? '',
+    eventId: row.event_id,
+    category: isPurchaseCategory(row.category ?? '') ? (row.category as PurchaseCategory) : 'goods',
     purchaseUrl: row.purchase_url,
     memo: row.memo,
     photoPaths: byPurchase.get(row.id) ?? [],
@@ -236,17 +269,19 @@ export async function saveOshi(input: OshiSaveInput): Promise<void> {
   const createdAt = existing?.created_at ?? now;
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      `INSERT INTO oshi (id, name, color, image_path, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO oshi (id, name, color, image_path, started_on, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          color = excluded.color,
          image_path = excluded.image_path,
+         started_on = excluded.started_on,
          updated_at = excluded.updated_at`,
       input.id,
       input.name,
       input.color,
       input.imagePath,
+      input.startedOn,
       createdAt,
       now,
     );
@@ -276,8 +311,9 @@ export async function savePurchase(input: PurchaseSaveInput): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `INSERT INTO purchase (
-         id, oshi_id, product_name, amount, quantity, purchased_at, opened, purchase_url, memo, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         id, oshi_id, product_name, amount, quantity, purchased_at, opened, goods_status, trade_status,
+         trade_memo, event_id, category, purchase_url, memo, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          oshi_id = excluded.oshi_id,
          product_name = excluded.product_name,
@@ -285,6 +321,11 @@ export async function savePurchase(input: PurchaseSaveInput): Promise<void> {
          quantity = excluded.quantity,
          purchased_at = excluded.purchased_at,
          opened = excluded.opened,
+         goods_status = excluded.goods_status,
+         trade_status = excluded.trade_status,
+         trade_memo = excluded.trade_memo,
+         event_id = excluded.event_id,
+         category = excluded.category,
          purchase_url = excluded.purchase_url,
          memo = excluded.memo,
          updated_at = excluded.updated_at`,
@@ -294,7 +335,12 @@ export async function savePurchase(input: PurchaseSaveInput): Promise<void> {
       input.amount,
       input.quantity,
       input.purchasedAt,
-      input.opened ? 1 : 0,
+      input.goodsStatus === 'opened' ? 1 : 0,
+      input.goodsStatus,
+      input.tradeStatus,
+      input.tradeMemo,
+      input.eventId,
+      input.category,
       input.purchaseUrl,
       input.memo,
       createdAt,
@@ -334,6 +380,11 @@ export async function deleteOshi(id: string): Promise<string[]> {
     );
     await db.runAsync('DELETE FROM purchase WHERE oshi_id = ?', id);
     await db.runAsync('DELETE FROM shop_link WHERE oshi_id = ?', id);
+    await db.runAsync(
+      `DELETE FROM event_photo WHERE event_id IN (SELECT id FROM event WHERE oshi_id = ?)`,
+      id,
+    );
+    await db.runAsync('DELETE FROM event WHERE oshi_id = ?', id);
     await db.runAsync('DELETE FROM anniversary WHERE oshi_id = ?', id);
     await db.runAsync('DELETE FROM app_meta WHERE key = ? AND value = ?', 'main_oshi_id', id);
     await db.runAsync('DELETE FROM oshi WHERE id = ?', id);
@@ -360,15 +411,16 @@ export async function replaceAllData(data: BackupData): Promise<void> {
   const db = await getDatabase();
   await db.withTransactionAsync(async () => {
     await db.execAsync(
-      'DELETE FROM anniversary; DELETE FROM purchase_photo; DELETE FROM purchase; DELETE FROM shop_link; DELETE FROM oshi; DELETE FROM app_meta;',
+      'DELETE FROM event_photo; DELETE FROM event; DELETE FROM anniversary; DELETE FROM purchase_photo; DELETE FROM purchase; DELETE FROM shop_link; DELETE FROM oshi; DELETE FROM app_meta;',
     );
     for (const oshi of data.oshis) {
       await db.runAsync(
-        'INSERT INTO oshi (id, name, color, image_path, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO oshi (id, name, color, image_path, started_on, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
         oshi.id,
         oshi.name,
         oshi.color,
         oshi.imagePath,
+        oshi.startedOn,
         oshi.createdAt,
         oshi.updatedAt,
       );
@@ -387,15 +439,21 @@ export async function replaceAllData(data: BackupData): Promise<void> {
     for (const purchase of data.purchases) {
       await db.runAsync(
         `INSERT INTO purchase (
-           id, oshi_id, product_name, amount, quantity, purchased_at, opened, purchase_url, memo, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           id, oshi_id, product_name, amount, quantity, purchased_at, opened, goods_status, trade_status,
+           trade_memo, event_id, category, purchase_url, memo, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         purchase.id,
         purchase.oshiId,
         purchase.productName,
         purchase.amount,
         purchase.quantity,
         purchase.purchasedAt,
-        purchase.opened ? 1 : 0,
+        purchase.goodsStatus === 'opened' ? 1 : 0,
+        purchase.goodsStatus,
+        purchase.tradeStatus,
+        purchase.tradeMemo,
+        purchase.eventId,
+        purchase.category,
         purchase.purchaseUrl,
         purchase.memo,
         purchase.createdAt,
@@ -429,8 +487,160 @@ export async function replaceAllData(data: BackupData): Promise<void> {
     if (data.meta.lastBackupAt) {
       await db.runAsync('INSERT INTO app_meta (key, value) VALUES (?, ?)', 'last_backup_at', data.meta.lastBackupAt);
     }
+    for (const event of data.events) {
+      await db.runAsync(
+        `INSERT INTO event (
+           id, oshi_id, title, date, venue, ticket_status, seat, ticket_url, memo, attendance_prompted, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        event.id,
+        event.oshiId,
+        event.title,
+        event.date,
+        event.venue,
+        event.ticketStatus,
+        event.seat,
+        event.ticketUrl,
+        event.memo,
+        event.attendancePrompted ? 1 : 0,
+        event.createdAt,
+        event.updatedAt,
+      );
+      for (let index = 0; index < event.photoPaths.length; index += 1) {
+        await db.runAsync(
+          'INSERT INTO event_photo (id, event_id, path, sort_order) VALUES (?, ?, ?, ?)',
+          createId(),
+          event.id,
+          event.photoPaths[index],
+          index,
+        );
+      }
+    }
     if (data.meta.mainOshiId) {
       await db.runAsync('INSERT INTO app_meta (key, value) VALUES (?, ?)', 'main_oshi_id', data.meta.mainOshiId);
     }
+    if (data.meta.monthlyBudget !== null) {
+      await db.runAsync('INSERT INTO app_meta (key, value) VALUES (?, ?)', 'monthly_budget', String(data.meta.monthlyBudget));
+    }
   });
+}
+
+export async function getMonthlyBudget(): Promise<number | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ value: string | null }>('SELECT value FROM app_meta WHERE key = ?', 'monthly_budget');
+  if (!row?.value) return null;
+  const value = Number(row.value);
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+export async function setMonthlyBudget(amount: number | null): Promise<void> {
+  const db = await getDatabase();
+  if (amount === null) {
+    await db.runAsync('DELETE FROM app_meta WHERE key = ?', 'monthly_budget');
+    return;
+  }
+  await db.runAsync(
+    `INSERT INTO app_meta (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    'monthly_budget',
+    String(amount),
+  );
+}
+
+export async function listEvents(): Promise<FanEvent[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{
+    id: string;
+    oshi_id: string;
+    title: string;
+    date: string;
+    venue: string;
+    ticket_status: TicketStatus;
+    seat: string;
+    ticket_url: string | null;
+    memo: string;
+    attendance_prompted: number;
+    created_at: string;
+    updated_at: string;
+  }>('SELECT * FROM event ORDER BY date ASC, created_at ASC');
+  const photos = await db.getAllAsync<{ event_id: string; path: string }>(
+    'SELECT event_id, path FROM event_photo ORDER BY sort_order ASC, id ASC',
+  );
+  const byEvent = new Map<string, string[]>();
+  for (const photo of photos) {
+    const list = byEvent.get(photo.event_id) ?? [];
+    list.push(photo.path);
+    byEvent.set(photo.event_id, list);
+  }
+  return rows.map((row) => ({
+    id: row.id,
+    oshiId: row.oshi_id,
+    title: row.title,
+    date: row.date,
+    venue: row.venue,
+    ticketStatus: isTicketStatus(row.ticket_status) ? row.ticket_status : 'none',
+    seat: row.seat,
+    ticketUrl: row.ticket_url,
+    memo: row.memo,
+    attendancePrompted: row.attendance_prompted === 1,
+    photoPaths: byEvent.get(row.id) ?? [],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }));
+}
+
+export async function saveEvent(input: EventSaveInput): Promise<void> {
+  const db = await getDatabase();
+  const existing = await db.getFirstAsync<{ created_at: string }>('SELECT created_at FROM event WHERE id = ?', input.id);
+  const now = new Date().toISOString();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT INTO event (
+         id, oshi_id, title, date, venue, ticket_status, seat, ticket_url, memo, attendance_prompted, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         oshi_id = excluded.oshi_id,
+         title = excluded.title,
+         date = excluded.date,
+         venue = excluded.venue,
+         ticket_status = excluded.ticket_status,
+         seat = excluded.seat,
+         ticket_url = excluded.ticket_url,
+         memo = excluded.memo,
+         attendance_prompted = excluded.attendance_prompted,
+         updated_at = excluded.updated_at`,
+      input.id,
+      input.oshiId,
+      input.title,
+      input.date,
+      input.venue,
+      input.ticketStatus,
+      input.seat,
+      input.ticketUrl,
+      input.memo,
+      input.attendancePrompted ? 1 : 0,
+      existing?.created_at ?? now,
+      now,
+    );
+    await db.runAsync('DELETE FROM event_photo WHERE event_id = ?', input.id);
+    for (let index = 0; index < input.photoPaths.length; index += 1) {
+      await db.runAsync(
+        'INSERT INTO event_photo (id, event_id, path, sort_order) VALUES (?, ?, ?, ?)',
+        createId(),
+        input.id,
+        input.photoPaths[index],
+        index,
+      );
+    }
+  });
+}
+
+export async function deleteEvent(id: string): Promise<string[]> {
+  const db = await getDatabase();
+  const photos = await db.getAllAsync<{ path: string }>('SELECT path FROM event_photo WHERE event_id = ?', id);
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('UPDATE purchase SET event_id = NULL WHERE event_id = ?', id);
+    await db.runAsync('DELETE FROM event_photo WHERE event_id = ?', id);
+    await db.runAsync('DELETE FROM event WHERE id = ?', id);
+  });
+  return photos.map((photo) => photo.path);
 }
